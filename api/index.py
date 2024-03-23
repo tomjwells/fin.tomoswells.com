@@ -23,6 +23,9 @@ app = Flask(__name__)
 cache = Cache(app, config={'CACHE_TYPE': 'simple'})
 timeout = 600
 
+@app.route("/")
+def hello_main():
+    return "<p>Hello, World!</p>"
 @app.route("/api/python")
 def hello_world():
     return "<p>Hello, World!</p>"
