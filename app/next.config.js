@@ -5,6 +5,8 @@ createJiti(fileURLToPath(import.meta.url))('./src/env.ts')
 
 /** @type {import("next").NextConfig} */
 const config = {
+  // Self-contained server bundle for the Docker image (app/Dockerfile).
+  output: 'standalone',
   rewrites: async () => {
     return [
       {

@@ -1,0 +1,8 @@
+node_modules
+.next
+.runtime
+.vercel
+.env
+.env*.local
+Dockerfile
+.dockerignore

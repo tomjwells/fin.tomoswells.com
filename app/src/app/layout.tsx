@@ -5,9 +5,6 @@ import { Tabs, TabsList, TabsTrigger } from '~/shadcn/Tabs'
 
 import { Inter } from 'next/font/google'
 
-import { SpeedInsights } from '@vercel/speed-insights/next'
-import { Analytics } from '@vercel/analytics/react'
-
 import { Container, Flex, Theme } from '@radix-ui/themes'
 import { env } from '~/env'
 
@@ -51,8 +48,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </main>
           </div>
         </Theme>
-        <SpeedInsights />
-        <Analytics />
       </body>
     </html>
   )
