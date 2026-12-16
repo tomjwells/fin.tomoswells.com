@@ -53,6 +53,18 @@ button {
   cursor: pointer;
 }
 
+/* Dark tooltips (Radix Themes draws them light on a dark theme). Two classes, so that these win over Radix's own rules, which load after this file. */
+.radix-themes.rt-TooltipContent {
+  background-color: var(--gray-3);
+  box-shadow: 0 0 0 1px var(--gray-6);
+}
+.rt-TooltipContent .rt-TooltipText {
+  color: var(--gray-12);
+}
+.rt-TooltipContent .rt-TooltipArrow {
+  fill: var(--gray-6);
+}
+
 .radix-themes {
   --default-font-family: var(--font-inter);
   --heading-font-size-adjust: 1.1;

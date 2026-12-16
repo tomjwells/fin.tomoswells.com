@@ -11,6 +11,8 @@ import { Spinner, Badge, Flex, Button, TextField, Popover, IconButton, Text, Too
 import { Trash2 } from 'lucide-react'
 
 const DEBOUNCE_TIME = 150
+/** How long the pointer rests on a selected ticker before its company name appears. */
+const CHIP_TOOLTIP_DELAY_MS = 120
 
 export function getRandomElements(arr: string[], count: number): string[] {
   const result = new Set<string>()
@@ -172,26 +174,37 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
           </div>
           {selected.length > 0 && (
             <div className='flex gap-1 flex-wrap px-3 py-2'>
-            {selected.map((asset) => (
-              <Badge key={asset} variant='soft'>
-                {asset}
-                <button
-                  className='ml-1 ring-offset-background rounded-full outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2'
-                  onClick={() => setSelected((prev) => prev.filter((s) => s !== asset))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      setSelected((prev) => prev.filter((s) => s !== asset))
-                    }
-                  }}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                  }}
-                >
-                  <X className='h-3 w-3 text-muted-foreground hover:text-foreground' />
-                </button>
-              </Badge>
-            ))}
+            {selected.map((asset) => {
+              const chip = (
+                <Badge variant='soft'>
+                  {asset}
+                  <button
+                    className='ml-1 ring-offset-background rounded-full outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2'
+                    onClick={() => setSelected((prev) => prev.filter((s) => s !== asset))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setSelected((prev) => prev.filter((s) => s !== asset))
+                      }
+                    }}
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                    }}
+                  >
+                    <X className='h-3 w-3 text-muted-foreground hover:text-foreground' />
+                  </button>
+                </Badge>
+              )
+              const name = tickers[asset]?.longName
+              // Hovering a ticker shows the company name; after the first one, moving to another shows its name at once.
+              return name ? (
+                <Tooltip key={asset} content={name} delayDuration={CHIP_TOOLTIP_DELAY_MS} disableHoverableContent>
+                  {chip}
+                </Tooltip>
+              ) : (
+                <React.Fragment key={asset}>{chip}</React.Fragment>
+              )
+            })}
             </div>
           )}
         </div>
