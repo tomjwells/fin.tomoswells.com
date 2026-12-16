@@ -125,8 +125,8 @@ export default function Methodology() {
         <ul className='list-disc pl-5 my-1.5 space-y-1'>
           <li>
             <Text size='2'>
-              With a long-only constraint (<Tex tex={r`\mathbf{w}\ge 0`} />), the problem no longer admits a closed-form solution. Since the objective is convex quadratic and all the
-              constraints are linear, it can be solved as a convex quadratic program (QP) using CVXOPT.
+              With a long-only constraint (<Tex tex={r`\mathbf{w}\ge 0`} />), the problem no longer has a closed-form solution. Since the objective is convex quadratic with linear
+              constraints, it can be formulated and solved as a convex quadratic program (QP) using CVXOPT.
             </Text>
           </li>
           <li>
