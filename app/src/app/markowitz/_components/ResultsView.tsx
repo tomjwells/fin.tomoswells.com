@@ -17,14 +17,19 @@ import TangencyPortfolioPieChart from './TangencyPortfolioPieChart'
 const sameRate = (a: number, b: number) => Math.abs(a - b) < 1e-9
 
 /**
- * The sectors with their colors, in one or two columns that are filled top to bottom (so the sectors of one color family stay together).
+ * The sectors with their colors, in one or two columns that are filled top to bottom (so the sectors of one color family stay together),
+ * or, with 'auto' columns, in centered rows of as many sectors as fit.
  * A sector in `faded` is shown in gray: none of its assets is drawn in color at the moment.
  */
-function SectorLegend({ sectors, faded, columns }: { sectors: string[]; faded: Set<string>; columns: 1 | 2 }) {
+function SectorLegend({ sectors, faded, columns }: { sectors: string[]; faded: Set<string>; columns: 1 | 2 | 'auto' }) {
+  const layout: React.CSSProperties =
+    columns === 'auto'
+      ? { display: 'flex', flexWrap: 'wrap', justifyContent: 'center' }
+      : { display: 'grid', gridAutoFlow: 'column', gridTemplateRows: `repeat(${Math.ceil(sectors.length / columns)}, ${LEGEND_ROW_HEIGHT}px)` }
   return (
-    <div style={{ display: 'grid', gridAutoFlow: 'column', gridTemplateRows: `repeat(${Math.ceil(sectors.length / columns)}, ${LEGEND_ROW_HEIGHT}px)`, columnGap: 16 }}>
+    <div style={{ ...layout, columnGap: 16 }}>
       {sectors.map((sector) => (
-        <Flex key={sector} align='center' gap='2'>
+        <Flex key={sector} align='center' gap='2' style={{ height: LEGEND_ROW_HEIGHT }}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: faded.has(sector) ? FADED_COLOR : SECTOR_COLORS[sector], flexShrink: 0 }} />
           <Text size='1' color='gray' style={{ whiteSpace: 'nowrap', lineHeight: 1, opacity: faded.has(sector) ? 0.45 : 1 }}>{sector}</Text>
         </Flex>

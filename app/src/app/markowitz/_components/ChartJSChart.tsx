@@ -25,6 +25,8 @@ const MAX_ASSETS_ALL_LABELLED = 50
 export const LEGEND_ROW_HEIGHT = 17
 const LEGEND_WIDTH = { 2: 330, 1: 180 }
 const LEGEND_INSET = 12
+/** On a chart narrower than this (phones), the legend would cover most of the plot, so it goes below the chart instead. */
+const LEGEND_INSIDE_MIN_CHART_WIDTH = 600
 
 /** The axis ranges when the legend needs no extra room, and the plot size (px) assumed until Chart.js reports the real one. */
 const DEFAULT_X_MAX = 0.7
@@ -83,8 +85,11 @@ export default function ChartJSChart({
   axisLabels: { x: React.ReactNode; y: React.ReactNode }
   /** Draw the assets that are not in the tangency portfolio small and gray. */
   fadeUnheld: boolean
-  /** Draws the legend with `legendEntries` entries in the given number of columns. It is shown in the bottom right corner of the plot. */
-  renderLegend: (columns: 1 | 2) => React.ReactNode
+  /**
+   * Draws the legend with `legendEntries` entries. With 1 or 2 columns it is shown in the bottom right corner of the plot;
+   * with 'auto' (as many entries per row as fit) it is shown below the chart, which is what happens on narrow screens.
+   */
+  renderLegend: (columns: 1 | 2 | 'auto') => React.ReactNode
   legendEntries: number
 }) {
   // Where Chart.js put the plot (the area inside the axes), so the HTML axis titles can be centred on it.
@@ -105,11 +110,14 @@ export default function ChartJSChart({
   console.log({returns})
   const Y_MAX = 0.2 + Math.max(...returns) // Best not to include tangencyPortfolio.return_ here since it can take on large values for certain portfolios
 
+  // Decided from the width of the whole chart, which does not depend on the axes, so the choice cannot feed back into itself.
+  const legendBelow = plotArea !== null && plotArea.width < LEGEND_INSIDE_MIN_CHART_WIDTH
   // Room for the legend in the bottom right corner: the axes are extended (to the right, downwards, or both) until no asset is under it.
+  // A legend below the chart needs no room in the plot.
   const plotSize = plotArea ? { width: plotArea.right - plotArea.left, height: plotArea.bottom - plotArea.top } : ASSUMED_PLOT_SIZE
   const legendFit = React.useMemo(
-    () => fitLegend(mptData.asset_datapoints, legendEntries, Math.min(-0.2, ...mptData.asset_datapoints.map((d) => d.return_)), Y_MAX, plotSize),
-    [mptData.asset_datapoints, legendEntries, Y_MAX, plotSize.width, plotSize.height]
+    () => fitLegend(mptData.asset_datapoints, legendBelow ? 0 : legendEntries, Math.min(-0.2, ...mptData.asset_datapoints.map((d) => d.return_)), Y_MAX, plotSize),
+    [mptData.asset_datapoints, legendBelow, legendEntries, Y_MAX, plotSize.width, plotSize.height]
   )
   const X_MAX = legendFit.xMax
   const Y_MIN = legendFit.yMin
@@ -545,19 +553,25 @@ export default function ChartJSChart({
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-      <Line data={chartData} options={options} plugins={[scatterDataLabelsPlugin, plotAreaPlugin]} />
-      {plotArea && (
-        <>
-          <div style={{ ...axisTitleStyle, left: (plotArea.left + plotArea.right) / 2, bottom: AXIS_TITLE_SPACE / 2, transform: 'translate(-50%, 50%)' }}>{axisLabels.x}</div>
-          <div style={{ ...axisTitleStyle, left: AXIS_TITLE_SPACE / 2, top: (plotArea.top + plotArea.bottom) / 2, transform: 'translate(-50%, -50%) rotate(-90deg)' }}>
-            {axisLabels.y}
-          </div>
-          <div style={{ position: 'absolute', pointerEvents: 'none', right: plotArea.width - plotArea.right + LEGEND_INSET, bottom: plotArea.height - plotArea.bottom + LEGEND_INSET }}>
-            {renderLegend(legendFit.columns)}
-          </div>
-        </>
-      )}
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
+      {/* The chart takes the height that the legend below it (if any) leaves, so the whole keeps its height. */}
+      <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0 }}>
+        <Line data={chartData} options={options} plugins={[scatterDataLabelsPlugin, plotAreaPlugin]} />
+        {plotArea && (
+          <>
+            <div style={{ ...axisTitleStyle, left: (plotArea.left + plotArea.right) / 2, bottom: AXIS_TITLE_SPACE / 2, transform: 'translate(-50%, 50%)' }}>{axisLabels.x}</div>
+            <div style={{ ...axisTitleStyle, left: AXIS_TITLE_SPACE / 2, top: (plotArea.top + plotArea.bottom) / 2, transform: 'translate(-50%, -50%) rotate(-90deg)' }}>
+              {axisLabels.y}
+            </div>
+            {!legendBelow && (
+              <div style={{ position: 'absolute', pointerEvents: 'none', right: plotArea.width - plotArea.right + LEGEND_INSET, bottom: plotArea.height - plotArea.bottom + LEGEND_INSET }}>
+                {renderLegend(legendFit.columns)}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {legendBelow && <div style={{ paddingTop: LEGEND_INSET }}>{renderLegend('auto')}</div>}
     </div>
   )
 }
