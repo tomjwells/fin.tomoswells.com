@@ -233,3 +233,5 @@ cython_debug/
 .crush/
 CRUSH.md 
 # ^^ Just Testing
+# local price data (DATA_DIR)
+/data/

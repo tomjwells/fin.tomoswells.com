@@ -41,6 +41,14 @@ async def _startup():
     import asyncio
     asyncio.create_task(store.refresh_periodically())
 
+@app.get("/api/data_status")
+async def data_status():
+    """When the price data was last refreshed and what it covers."""
+    status = store.status()
+    if status is None:
+        raise HTTPException(503, "Data not loaded")
+    return status
+
 # Useful middleware for debugging 
 @app.middleware("http")
 async def preview_errors(request, call_next):

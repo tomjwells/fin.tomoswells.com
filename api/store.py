@@ -1,77 +1,73 @@
-# store.py
 import asyncio
-import io
+import json
 import os
-import sys
-import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from cache_pandas import cache_to_csv
 
+DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
+PRICES_FILE = DATA_DIR / "price_history.parquet"
+META_FILE = DATA_DIR / "meta.json"
+RELOAD_CHECK_SECS = 5 * 60
 
-# Hardcoded for now
-PRICE_URL = "https://minio-api.tjwpier.uk/data/price_history.csv"
-RETURNS_URL = "https://minio-api.tjwpier.uk/data/returns_history.csv"
-RFR_URL   = "https://minio-api.tjwpier.uk/data/risk_free_rate.csv"
-REFRESH_SECS = 24*3600
 
 @dataclass
 class Store:
-    prices: Optional[pd.DataFrame] = None   
-    returns: Optional[pd.DataFrame] = None  
+    prices: Optional[pd.DataFrame] = None
+    returns: Optional[pd.DataFrame] = None
     r_f: Optional[float] = None             # latest risk-free rate
-    last_loaded: float = 0.0
+    last_loaded: float = 0.0                # mtime of the price file currently in memory
     _lock: asyncio.Lock = asyncio.Lock()
 
-    @cache_to_csv("rfr.csv", refresh_time=REFRESH_SECS)
-    def fetch_rfr(self) -> pd.DataFrame:
-        print("[STORE] Fetching risk_free_rate")
-        rfr = pd.read_csv(RFR_URL)
-        print("[STORE] Risk free rate fetched")
-        return rfr
+    def _read(self) -> tuple[pd.DataFrame, pd.DataFrame, float, float]:
+        mtime = PRICES_FILE.stat().st_mtime
+        prices = pd.read_parquet(PRICES_FILE)
+        prices["date"] = pd.to_datetime(prices["date"], errors="coerce")
+        prices = prices.dropna(subset=["date"]).sort_values("date").drop_duplicates(subset=["date"], keep="last").reset_index(drop=True)
+        returns = prices.set_index("date").pct_change(fill_method=None).iloc[1:].reset_index()
+        r_f = float(json.loads(META_FILE.read_text())["risk_free_rate"])
+        return prices, returns, r_f, mtime
 
-    @cache_to_csv("price_history_.csv", refresh_time=REFRESH_SECS)
-    def fetch_price_history(self) -> pd.DataFrame:
-        print("[STORE] Fetching price_history")
-        df = pd.read_csv(PRICE_URL, parse_dates=["date"])
-        print("[STORE] price_history fetched")
-        return df
-
+    def status(self) -> Optional[dict]:
+        return json.loads(META_FILE.read_text()) if META_FILE.exists() else None
 
     async def load_once(self) -> None:
-        rfr, prices = await asyncio.gather(
-            asyncio.to_thread(self.fetch_rfr),
-            asyncio.to_thread(self.fetch_price_history),
-        )
-
-        r_f_val = float(rfr.iloc[-1]["Adj Close"])
-
-        # Derive returns df from the price_history
-        returns = prices.copy()
-        returns["date"] = pd.to_datetime(returns["date"], errors="coerce")
-        returns = returns.dropna(subset=["date"]).sort_values("date").drop_duplicates(subset=["date"], keep="last").reset_index(drop=True)
-        returns = returns.set_index("date").pct_change(fill_method=None).iloc[1:].reset_index()
-
+        prices, returns, r_f, mtime = await asyncio.to_thread(self._read)
         async with self._lock:
             self.prices = prices
             self.returns = returns
-            self.r_f = r_f_val
-            self.last_loaded = time.time()
+            self.r_f = r_f
+            self.last_loaded = mtime
+        print(f"[STORE] Loaded {len(prices)} rows, {prices.shape[1] - 1} assets, up to {prices['date'].max().date()}")
+
+    async def _download_then_load(self) -> None:
+        from api.refresh_data import refresh
+
+        try:
+            await asyncio.to_thread(refresh)
+            await self.load_once()
+        except Exception as e:
+            print(f"[STORE] Initial download failed: {e}")
 
     async def init(self) -> None:
-        print("[STORE] Fetching data")
-        await self.load_once()
-        print("[STORE] Data retrieved successfully")
+        if PRICES_FILE.exists() and META_FILE.exists():
+            await self.load_once()
+        else:
+            print("[STORE] No data yet, downloading in the background")
+            asyncio.create_task(self._download_then_load())
 
-    async def refresh_periodically(self, period: int = REFRESH_SECS) -> None:
+    async def refresh_periodically(self, period: int = RELOAD_CHECK_SECS) -> None:
+        """Reload when the price file has been replaced (see api/refresh_data.py)."""
         while True:
             await asyncio.sleep(period)
             try:
-                await self.load_once()
-            except Exception:
-                # keep serving previous data if refresh fails
-                pass
+                if PRICES_FILE.exists() and PRICES_FILE.stat().st_mtime != self.last_loaded:
+                    await self.load_once()
+            except Exception as e:
+                # keep serving previous data if a reload fails
+                print(f"[STORE] Reload failed: {e}")
+
 
 store = Store()
