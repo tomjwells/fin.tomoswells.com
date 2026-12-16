@@ -1,59 +1,59 @@
 'use client'
 import React from 'react'
-import { Flex, Slider, Spinner, TextField } from '@radix-ui/themes'
-import { useRouter } from 'next/navigation'
-import { useTransition, useState } from 'react'
-import { PageParams } from '../page'
+import { Flex, Slider, TextField } from '@radix-ui/themes'
+import { useRouter, useSearchParams } from 'next/navigation'
+
+import { useRiskFreeRate } from './RiskFreeRateContext'
 
 const SLIDER_MIN = 0
 const SLIDER_MAX = 10
 const DEBOUNCE_TIME = 300
 
-export default function RiskFreeRateSlider(pageParams: PageParams) {
+/** `label` is rendered on the server (KaTeX) and passed in, so KaTeX is not shipped in the client bundle. */
+export default function RiskFreeRateSlider({ label }: { label: React.ReactNode }) {
   const router = useRouter()
-  const [isPending, startTransition] = useTransition()
-  const [timer, setTimer] = useState<NodeJS.Timeout | null>(null)
+  const searchParams = useSearchParams()
+  const [, startTransition] = React.useTransition()
+  const { rate, setRate } = useRiskFreeRate()
+  const value = 100 * rate // in percent
 
-  const [value, setValue] = React.useState<number>(100 * pageParams.r)
-  const handleInputChange = (value: number) => {
-    console.log({ value })
-    if (value >= 0) {
-      setValue(value)
-      if (timer) {
-        clearTimeout(timer)
-      }
-
-      setTimer(
-        setTimeout(() => {
-          startTransition(() => {
-            const queryParams = new URLSearchParams()
-            queryParams.set('r', (value / 100).toFixed(6))
-            queryParams.append('startYear', `${pageParams.startYear}`)
-            queryParams.append('endYear', `${pageParams.endYear}`)
-            queryParams.append('allowShortSelling', `${pageParams.allowShortSelling}`)
-            pageParams.assets.forEach((asset) => queryParams.append('assets', asset))
-            router.push(`?${queryParams}`, { scroll: false })
-          })
-        }, DEBOUNCE_TIME)
-      )
-    }
+  // The results follow `rate` at once in the browser (see ResultsView), so this only has to be quick to type into.
+  const handleInputChange = (percent: number) => {
+    if (percent >= 0) setRate(Number((percent / 100).toFixed(6)))
   }
+
+  // Once the rate settles, put it in the URL. The page is then rendered again on the server in the background,
+  // which brings the backend's exact tangency portfolio and the Sortino ratio for the new rate.
+  React.useEffect(() => {
+    if (Number(searchParams.get('r')) === rate) return
+
+    const timer = setTimeout(() => {
+      startTransition(() => {
+        const params = new URLSearchParams(searchParams)
+        params.set('r', rate.toFixed(6))
+        router.replace(`?${params}`, { scroll: false })
+      })
+    }, DEBOUNCE_TIME)
+    return () => clearTimeout(timer)
+  }, [rate, searchParams, router])
 
   return (
     <Flex direction='row' align='center' gap='4' my='4'>
       <TextField.Root size='2' value={value.toFixed(2)} className='w-32' onChange={(e) => handleInputChange(parseFloat(e.target.value))} type='number'>
-        <TextField.Slot>r</TextField.Slot>
-        <TextField.Slot>{isPending ? <Spinner /> : `%`}</TextField.Slot>
+        <TextField.Slot>
+          {/* The slot centers the KaTeX box, which leaves the symbol's baseline 1 px below the number's; this lifts it back onto it. */}
+          <span style={{ position: 'relative', top: -1 }}>{label}</span>
+        </TextField.Slot>
+        <TextField.Slot>%</TextField.Slot>
       </TextField.Root>
       <Slider
         variant='classic'
-        defaultValue={[value*100/(SLIDER_MAX - SLIDER_MIN)]}
-        value={[value*100/(SLIDER_MAX - SLIDER_MIN)]}
+        value={[(value * 100) / (SLIDER_MAX - SLIDER_MIN)]}
         style={{ width: 300 }}
         draggable
         onValueChange={(v) => {
-          setValue(v[0]! * (SLIDER_MAX - SLIDER_MIN) / 100)
-          handleInputChange(v[0]! * (SLIDER_MAX - SLIDER_MIN) / 100)
+          const position = v[0]
+          if (position !== undefined) handleInputChange((position * (SLIDER_MAX - SLIDER_MIN)) / 100)
         }}
       />
     </Flex>

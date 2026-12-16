@@ -7,34 +7,111 @@ import type { MPTData } from '../page'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, ScatterController } from 'chart.js'
 import { Line } from 'react-chartjs-2'
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, ScatterController)
-import { blue, indigo, jade, amber, cyan, sky, iris, grass, teal } from '@radix-ui/colors'
-const colors = [blue, indigo, jade, cyan, sky, iris, grass, teal]
+import { assetColor, FADED_COLOR } from '../_lib/colors'
+import { isZeroWeight } from '../_lib/weights'
 
 const tangentPortfolioColour = '#FFF'
+
+/** The most assets listed in the hover tooltip of a frontier point; an ellipsis stands for the rest. */
+const TOOLTIP_MAX_ROWS = 25
+
+/** Up to this many assets on the chart, every one is labelled with its ticker. */
+const MAX_ASSETS_ALL_LABELLED = 50
+
+/**
+ * The legend sits inside the plot, in the bottom right corner. Sizes in px. The widths are those of the widest legend
+ * (all eleven sectors) in two columns and in one, so the space it is given does not depend on which sectors are listed.
+ */
+export const LEGEND_ROW_HEIGHT = 17
+const LEGEND_WIDTH = { 2: 330, 1: 180 }
+const LEGEND_INSET = 12
+
+/** The axis ranges when the legend needs no extra room, and the plot size (px) assumed until Chart.js reports the real one. */
+const DEFAULT_X_MAX = 0.7
+const ASSUMED_PLOT_SIZE = { width: 680, height: 500 }
+
+/**
+ * Where the legend fits: how far the axes have to be extended so that no asset (or its ticker label) is drawn under it, and
+ * whether it has two columns or one. Of everything that fits, the choice is the one that shrinks the rest of the chart least.
+ * Depends only on the assets, the number of legend entries and the plot's size in px, so it does not move when the
+ * risk-free rate or the "Fade" button changes.
+ */
+function fitLegend(assets, entries, yMinBase, yMax, plotSize) {
+  let best = { xMax: DEFAULT_X_MAX, yMin: yMinBase, columns: 2, cost: Infinity }
+  if (entries === 0) return best
+  for (const columns of [2, 1]) {
+    const rows = Math.ceil(entries / columns)
+    // The legend's size with 10 px of air to its left and, above it, 30 px for a point with its label.
+    const widthShare = (LEGEND_WIDTH[columns] + LEGEND_INSET + 10) / plotSize.width
+    const heightShare = (rows * LEGEND_ROW_HEIGHT + LEGEND_INSET + 30) / plotSize.height
+    if (widthShare > 0.8 || heightShare > 0.8) continue
+    for (let extraX = 0; extraX <= 10; extraX++) {
+      for (let extraY = 0; extraY <= 10; extraY++) {
+        const xMax = Math.round((DEFAULT_X_MAX + 0.1 * extraX) * 10) / 10
+        const yMin = extraY === 0 ? yMinBase : Math.floor((yMinBase - 0.1 * extraY) * 10 + 1e-9) / 10
+        const legendLeft = xMax - widthShare * xMax // as a volatility
+        const legendTop = yMin + heightShare * (yMax - yMin) // as a return
+        if (assets.some((d) => d.risk >= legendLeft && d.return_ <= legendTop)) continue
+        // How much the two axis ranges grew, which is how much everything else on the chart shrinks. Two columns win a tie.
+        const cost = (xMax / DEFAULT_X_MAX) * ((yMax - yMin) / (yMax - yMinBase)) + (columns === 1 ? 0.001 : 0)
+        if (cost < best.cost) best = { xMax, yMin, columns, cost }
+      }
+    }
+  }
+  return best
+}
+
+/** Space kept free at the left and bottom of the canvas for the axis titles, in px. */
+const AXIS_TITLE_SPACE = 30
+const axisTitleStyle = { position: 'absolute', whiteSpace: 'nowrap', pointerEvents: 'none', fontSize: 16, lineHeight: 1, color: 'rgba(255, 255, 255, 0.9)' }
 
 export default function ChartJSChart({
   mptData,
   riskFreeRate,
   tangencyPortfolio,
   allowShortSelling,
+  axisLabels,
+  fadeUnheld,
+  renderLegend,
+  legendEntries,
 }: {
   mptData: MPTData
   riskFreeRate: number
   tangencyPortfolio: MPTData['tangency_portfolio']
   allowShortSelling: boolean
+  /** Axis titles, rendered on the server with KaTeX. Chart.js draws on a canvas and cannot show them, so they are laid over it as HTML. */
+  axisLabels: { x: React.ReactNode; y: React.ReactNode }
+  /** Draw the assets that are not in the tangency portfolio small and gray. */
+  fadeUnheld: boolean
+  /** Draws the legend with `legendEntries` entries in the given number of columns. It is shown in the bottom right corner of the plot. */
+  renderLegend: (columns: 1 | 2) => React.ReactNode
+  legendEntries: number
 }) {
+  // Where Chart.js put the plot (the area inside the axes), so the HTML axis titles can be centred on it.
+  // `width` and `height` are those of the whole canvas.
+  type PlotArea = { left: number; right: number; top: number; bottom: number; width: number; height: number }
+  const [plotArea, setPlotArea] = React.useState<PlotArea | null>(null)
+  const plotAreaRef = React.useRef<PlotArea | null>(null)
+
+  // The tooltip element is outside this component's DOM (see getOrCreateTooltip), so it is removed by hand when the chart goes away.
+  React.useEffect(() => () => document.querySelector('[data-chart-tooltip]')?.remove(), [])
   const data = mptData.efficient_frontier
   const slope = (tangencyPortfolio.return_ - riskFreeRate) / (tangencyPortfolio.risk - 0)
   console.log({tangencyPortfolio} )
 
   const X_MIN = 0
-  // const X_MAX = 0.1 + Math.max(...mptData.asset_datapoints.map((d) => d.risk))
-  const X_MAX = 0.7
-  // const Y_MAX = Math.min(0.1 + Math.max(...mptData.asset_datapoints.map((d) => d.return), tangencyPortfolio.return_), 0.8)
   const returns = mptData.asset_datapoints.map((d) => d.return_)
   console.log({returns})
   const Y_MAX = 0.2 + Math.max(...returns) // Best not to include tangencyPortfolio.return_ here since it can take on large values for certain portfolios
-  const Y_MIN = Math.min(-0.20, ...returns)
+
+  // Room for the legend in the bottom right corner: the axes are extended (to the right, downwards, or both) until no asset is under it.
+  const plotSize = plotArea ? { width: plotArea.right - plotArea.left, height: plotArea.bottom - plotArea.top } : ASSUMED_PLOT_SIZE
+  const legendFit = React.useMemo(
+    () => fitLegend(mptData.asset_datapoints, legendEntries, Math.min(-0.2, ...mptData.asset_datapoints.map((d) => d.return_)), Y_MAX, plotSize),
+    [mptData.asset_datapoints, legendEntries, Y_MAX, plotSize.width, plotSize.height]
+  )
+  const X_MAX = legendFit.xMax
+  const Y_MIN = legendFit.yMin
   // const Y_MAX = 0.7
   console.log({ X_MAX, X_MIN, Y_MAX, Y_MIN, x: tangencyPortfolio.risk, y: tangencyPortfolio.return_ })
 
@@ -161,11 +238,12 @@ export default function ChartJSChart({
         // Create the table body
         const tbody = document.createElement('tbody')
         const sortedEntries = Object.entries(weights).sort((a, b) => b[1] - a[1])
-        for (const [k, v] of sortedEntries) {
+        // The list stops after TOOLTIP_MAX_ROWS assets, largest weight first, so that the tooltip does not run off the page.
+        for (const [k, v] of sortedEntries.slice(0, TOOLTIP_MAX_ROWS)) {
           const row = document.createElement('tr')
           // Create a colored square
           const colorSquare = document.createElement('span')
-          const color = getRandomColor(k)
+          const color = assetColor(k)
           colorSquare.style.background = color
           colorSquare.style.borderColor = color
           colorSquare.style.borderWidth = '2px'
@@ -191,6 +269,16 @@ export default function ChartJSChart({
           row.appendChild(weightCell)
           tbody.appendChild(row)
         }
+        if (sortedEntries.length > TOOLTIP_MAX_ROWS) {
+          // An ellipsis in place of the assets that were left out.
+          const row = document.createElement('tr')
+          const cell = document.createElement('td')
+          cell.colSpan = 2
+          cell.textContent = '…'
+          cell.style.paddingLeft = '20px' // under the tickers, past the color squares
+          row.appendChild(cell)
+          tbody.appendChild(row)
+        }
         table.appendChild(tbody)
 
         // Append
@@ -199,7 +287,11 @@ export default function ChartJSChart({
       }
     }
 
-    const { offsetLeft: positionX, offsetTop: positionY } = chart.canvas
+    // The canvas's position inside the element the tooltip is positioned against (see getOrCreateTooltip).
+    const canvasRect = chart.canvas.getBoundingClientRect()
+    const hostRect = tooltipHost(chart).getBoundingClientRect()
+    const positionX = canvasRect.left - hostRect.left
+    const positionY = canvasRect.top - hostRect.top
 
     // Display, position, and set styles for font
     tooltipEl.style.opacity = 1
@@ -210,6 +302,14 @@ export default function ChartJSChart({
   }
 
   const minRiskDataPoint = data.reduce((min, current) => (current.risk < min.risk ? current : min), data[0])
+  // The frontier does not depend on the risk-free rate, so its points are built once per result instead of on every rate change
+  // (this component re-renders for each step of the rate slider).
+  const frontierPoints = React.useMemo(
+    () => data.map((d) => ({ x: d.risk, y: d.return_, weights: Object.fromEntries(d.weights.map((w, i) => [`${mptData.tickers[i]}`, w])) })),
+    [data, mptData.tickers]
+  )
+  const tooManyLabels = mptData.asset_datapoints.length > MAX_ASSETS_ALL_LABELLED
+
   const chartData = {
     labels: data.map((d) => d.risk),
     datasets: [
@@ -250,9 +350,7 @@ export default function ChartJSChart({
 
       {
         label: 'Efficient frontier',
-        data: data
-          .filter((d) => d.return_ >= minRiskDataPoint.return_)
-          .map((d) => ({ x: d.risk, y: d.return_, weights: d.weights.reduce((acc, w, i) => ({ ...acc, [`${mptData.tickers[i]}`]: w }), {}) })),
+        data: frontierPoints.filter((point) => point.y >= minRiskDataPoint.return_),
         borderColor: 'white',
         backgroundColor: 'transparent',
         pointBackgroundColor: 'white',
@@ -269,9 +367,7 @@ export default function ChartJSChart({
       {
         label: 'Inefficient frontier',
         hidden: !allowShortSelling,
-        data: data
-          .filter((d) => d.return_ <= minRiskDataPoint.return_)
-          .map((d) => ({ x: d.risk, y: d.return_, weights: d.weights.reduce((acc, w, i) => ({ ...acc, [`${mptData.tickers[i]}`]: w }), {}) })),
+        data: frontierPoints.filter((point) => point.y <= minRiskDataPoint.return_),
         borderColor: 'white',
         backgroundColor: 'transparent',
         pointBackgroundColor: 'white',
@@ -288,15 +384,21 @@ export default function ChartJSChart({
       },
 
       ...mptData.asset_datapoints.map((d, i) => {
-        const color = getRandomColor(d.ticker) // Generate a random color
+        // "Held" means in the tangency portfolio: a weight that the weights table would not show as 0.00%.
+        const held = !isZeroWeight(tangencyPortfolio.weights[i] ?? 0)
+        const faded = fadeUnheld && !held
+        const color = faded ? FADED_COLOR : assetColor(d.ticker) // The color of the asset's sector
+        // With many assets the ticker labels pile up, so only the held assets keep theirs.
+        const hideLabel = tooManyLabels && !held
 
         return {
           label: d.ticker,
-          data: [{ x: d.risk, y: d.return_, status: d.ticker }], // replace with your actual data
+          data: [{ x: d.risk, y: d.return_, status: d.ticker, hideLabel }], // `status` also names the point in the tooltip
           type: 'scatter', // set type to scatter
           mode: 'markers',
           backgroundColor: 'blue', // customize as needed
-          pointRadius: 6,
+          pointRadius: faded ? 4 : 6,
+          order: faded ? 2 : 1, // Faded points are drawn underneath the others (lines and the tangency point have order 0, on top).
           fill: false,
           borderColor: color,
           pointBackgroundColor: color,
@@ -322,7 +424,7 @@ export default function ChartJSChart({
         if (dataset.data.length > 0) {
           const textWidth = ctx.measureText(dataset.data[0].status).width
           for (let i = 0; i < dataset.data.length; i++) {
-            if (chart.config.data.datasets[x].data[i].status) {
+            if (chart.config.data.datasets[x].data[i].status && !chart.config.data.datasets[x].data[i].hideLabel) {
               const meta = chart.getDatasetMeta(x)
 
               // Set the fillStyle to the color of the current datapoint
@@ -337,8 +439,25 @@ export default function ChartJSChart({
     },
   }
 
+  // Reports the plot area to React after every layout (first draw, resize, new data).
+  const plotAreaPlugin = {
+    id: 'plotArea',
+    afterLayout(chart) {
+      const { left, right, top, bottom } = chart.chartArea
+      const { width, height } = chart
+      // Chart.js lays the chart out again on every update, which happens on every render of this component.
+      // State is set only when the area really changed: setting it each time re-renders the component, which updates the chart, without end.
+      const known = plotAreaRef.current
+      if (known && known.left === left && known.right === right && known.top === top && known.bottom === bottom && known.width === width && known.height === height) return
+      plotAreaRef.current = { left, right, top, bottom, width, height }
+      setPlotArea(plotAreaRef.current)
+    },
+  }
+
   const options = {
     responsive: true,
+    // Room for the HTML axis titles, which replace Chart.js's own (see axisLabels).
+    layout: { padding: { left: AXIS_TITLE_SPACE, bottom: AXIS_TITLE_SPACE } },
     backgroundColor: 'transparent',
     height: 500,
     scales: {
@@ -348,14 +467,6 @@ export default function ChartJSChart({
         min: X_MIN, // set minimum value
         max: X_MAX, // set maximum value
         border: { dash: [4, 4] }, // for the grid lines
-        title: {
-          display: true,
-          text: 'Expected Volatility',
-          color: 'rgba(256, 256, 256, 0.9)', // grey color
-          font: {
-            size: 16, // set font size to 14
-          },
-        },
         grid: {
           color: 'rgba(256, 256, 256, 0.3)', // for the grid lines
           tickColor: 'rgba(256, 256, 256, 0.3)', // for the tick mark
@@ -380,14 +491,6 @@ export default function ChartJSChart({
         type: 'linear',
         min: Y_MIN, // set minimum value
         max: Y_MAX, // set maximum value
-        title: {
-          display: true,
-          text: 'Expected Return',
-          color: 'rgba(256, 256, 256, 0.9)', // grey color
-          font: {
-            size: 16,
-          },
-        },
         ticks: {
           stepSize: 0.1, // set increment size
           color: 'rgba(256, 256, 256, 0.7)', // grey color
@@ -441,62 +544,41 @@ export default function ChartJSChart({
   }
 
   return (
-    // @ts-expect-error ChartJS
-    <Line data={chartData} options={options} plugins={[scatterDataLabelsPlugin]} />
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <Line data={chartData} options={options} plugins={[scatterDataLabelsPlugin, plotAreaPlugin]} />
+      {plotArea && (
+        <>
+          <div style={{ ...axisTitleStyle, left: (plotArea.left + plotArea.right) / 2, bottom: AXIS_TITLE_SPACE / 2, transform: 'translate(-50%, 50%)' }}>{axisLabels.x}</div>
+          <div style={{ ...axisTitleStyle, left: AXIS_TITLE_SPACE / 2, top: (plotArea.top + plotArea.bottom) / 2, transform: 'translate(-50%, -50%) rotate(-90deg)' }}>
+            {axisLabels.y}
+          </div>
+          <div style={{ position: 'absolute', pointerEvents: 'none', right: plotArea.width - plotArea.right + LEGEND_INSET, bottom: plotArea.height - plotArea.bottom + LEGEND_INSET }}>
+            {renderLegend(legendFit.columns)}
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
-function stringToHash(str: string) {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash |= 0 // Convert to 32bit integer
-  }
-  return hash
-}
+/** The element the tooltip is placed in and positioned against. */
+const tooltipHost = (chart) => chart.canvas.closest('.radix-themes') ?? document.body
 
-export function getRandomColor(str: string) {
-  // Convert the string to a hash
-  const hash = stringToHash(str)
-
-  // Use the absolute value of the hash modulo the length of the colors array to get a consistent index
-  const colorClassIndex = Math.abs(hash) % colors.length
-
-  // Select a color class
-  const colorClass = colors[colorClassIndex]!
-
-  // Get an array of the keys of the color class object
-  const keys = Object.keys(colorClass)
-
-  // Filter the keys to only include those with integer values greater than 4 and less than 10
-  const filteredKeys = keys.filter((key) => {
-    const intValue = parseInt(key.replace(/\D/g, ''))
-    return intValue > 8 && intValue < 11
-  })
-
-  // Use the hash to select a key from the filtered keys array
-  const keyIndex = Math.abs(hash) % filteredKeys.length
-  const randomKey = filteredKeys[keyIndex]!
-
-  // Use the random key to get a color from the color class object
-  const color = (colorClass as Record<string, string>)[randomKey]
-
-  return color
-}
-
-// Tooltip
 const getOrCreateTooltip = (chart) => {
-  let tooltipEl = chart.canvas.parentNode.querySelector('div')
+  // The tooltip lives in the theme's root element, not next to the canvas, so that it can extend beyond the chart's card
+  // (the cards clip their contents) while keeping the theme's font.
+  let tooltipEl = document.querySelector('[data-chart-tooltip]')
 
   if (!tooltipEl) {
     tooltipEl = document.createElement('div')
+    tooltipEl.dataset.chartTooltip = ''
     tooltipEl.style.background = 'rgba(0, 0, 0, 0.7)'
     tooltipEl.style.borderRadius = '3px'
     tooltipEl.style.color = 'white'
     tooltipEl.style.opacity = 1
     tooltipEl.style.pointerEvents = 'none'
     tooltipEl.style.position = 'absolute'
+    tooltipEl.style.zIndex = '1000'
     tooltipEl.style.transform = 'translate(-50%, 0)'
     tooltipEl.style.transition = 'all .1s ease'
 
@@ -507,7 +589,7 @@ const getOrCreateTooltip = (chart) => {
 
     tooltipEl.appendChild(table)
     tooltipEl.appendChild(table2)
-    chart.canvas.parentNode.appendChild(tooltipEl)
+    tooltipHost(chart).appendChild(tooltipEl)
   }
 
   return tooltipEl

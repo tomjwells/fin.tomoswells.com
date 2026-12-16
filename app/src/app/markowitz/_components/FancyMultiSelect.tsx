@@ -21,6 +21,32 @@ export function getRandomElements(arr: string[], count: number): string[] {
   return Array.from(result)
 }
 
+/** How well an asset matches a search. Higher is better; 0 means no match. All arguments are lower case. */
+function matchScore(ticker: string, name: string, query: string): number {
+  if (ticker === query) return 5
+  if (ticker.startsWith(query)) return 4
+  if (name.startsWith(query)) return 3
+  if (name.split(/[^a-z0-9]+/).some((word) => word.startsWith(query))) return 2
+  if (name.includes(query) || ticker.includes(query)) return 1
+  return 0
+}
+
+/**
+ * Orders assets for a search: exact ticker first, then tickers starting with the query, company names starting with it,
+ * names with a word starting with it, and finally the query anywhere in the name or ticker. Assets that do not match are dropped.
+ */
+export function rankAssets(candidates: string[], query: string): string[] {
+  const q = query.trim().toLowerCase()
+  if (q === '') return candidates
+
+  const scored: { asset: string; score: number }[] = []
+  for (const asset of candidates) {
+    const score = matchScore(asset.toLowerCase(), (tickers[asset]?.longName ?? '').toLowerCase(), q)
+    if (score > 0) scored.push({ asset, score })
+  }
+  return scored.sort((x, y) => y.score - x.score || x.asset.localeCompare(y.asset)).map((entry) => entry.asset)
+}
+
 export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams }: { assetsPromise: Promise<string[]>; pageParams: PageParams }) {
   const assets = React.use(assetsPromise)
   const selectedAssets = pageParams.assets
@@ -83,9 +109,15 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
     }
   }
 
+  const suggestions = React.useMemo(
+    () => rankAssets(assets.filter((asset) => !selected.includes(asset)), inputValue),
+    [assets, selected, inputValue]
+  )
+
   return (
     <Flex direction='column' gap='2'>
-      <Flex gap='2' justify='end'>
+      {/* The three small controls, on their own row, right-aligned. */}
+      <div className='flex flex-wrap items-center justify-end gap-2'>
         <TextField.Root type="number" placeholder="Number of assets" 
           min="2" 
           max="500"
@@ -113,10 +145,33 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
         <Button size='1' style={{ width: 120 }} className="!text-red-400 dark:hover:!bg-red-500/20 !bg-neutral-200/10  !border-neutral-700" onClick={() => setSelected([])} variant='surface' color='gray'>
           <Trash2 size={12} /> Clear
         </Button>
-      </Flex>
-      <Command onKeyDown={handleKeyDown} className='overflow-visible bg-transparent'>
-        <div className='group border border-input px-3 py-2 text-sm ring-offset-background rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2'>
-          <div className='flex gap-1 flex-wrap'>
+      </div>
+      {/* One box: the search field is its top row and the selected assets are listed under it. */}
+      {/* Matching and ordering are done by rankAssets, so cmdk's own fuzzy filter is switched off. */}
+      <Command onKeyDown={handleKeyDown} shouldFilter={false} className='relative h-auto overflow-visible bg-transparent'>
+        <div className='border rounded-md text-sm ring-offset-background focus-within:ring-2 focus-within:ring-ring'>
+          <div className={`flex items-center gap-2 h-9 px-3 cursor-text ${selected.length > 0 ? 'border-b' : ''}`} onClick={() => inputRef.current?.focus()}>
+            <MagnifyingGlassIcon className='h-4 w-4 flex-none text-muted-foreground' />
+            <CommandPrimitive.Input
+              ref={inputRef}
+              value={inputValue}
+              onValueChange={(e) => {
+                setInputValue(e)
+                update()
+              }}
+              onBlur={() => {
+                setOpen(false)
+                update()
+              }}
+              onFocus={() => setOpen(true)}
+              placeholder='Select assets...'
+              className='flex-1 min-w-0 bg-transparent border-none outline-none placeholder:text-muted-foreground'
+              style={{ background: 'transparent' }}
+            />
+            {isPending && <Spinner />}
+          </div>
+          {selected.length > 0 && (
+            <div className='flex gap-1 flex-wrap px-3 py-2'>
             {selected.map((asset) => (
               <Badge key={asset} variant='soft'>
                 {asset}
@@ -137,53 +192,33 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
                 </button>
               </Badge>
             ))}
-            <CommandPrimitive.Input
-              ref={inputRef}
-              value={inputValue}
-              onValueChange={(e) => {
-                setInputValue(e)
-                update()
-              }}
-              onBlur={() => {
-                setOpen(false)
-                update()
-              }}
-              onFocus={() => setOpen(true)}
-              placeholder='Select assets...'
-              className='ml-2 bg-transparent border-none outline-none placeholder:text-muted-foreground flex-1'
-              style={{ background: 'transparent' }}
-            />
-            {isPending && <Spinner />}
-          </div>
-        </div>
-        <div className='relative mt-2'>
-          {open && assets.filter((asset) => !selected.includes(asset)).length > 0 ? (
-            <div className='absolute w-full z-50 top-0 rounded-md border bg-popover text-popover-foreground shadow-md outline-none animate-in'>
-              <CommandGroup className='h-full max-h-96 overflow-auto'>
-                {assets
-                  .filter((asset) => !selected.includes(asset))
-                  .map((asset) => {
-                    return (
-                      <CommandItem
-                        key={asset}
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                        }}
-                        onSelect={(value) => {
-                          setInputValue('')
-                          setSelected((prev) => [...prev, asset])
-                        }}
-                        className={'cursor-pointer'}
-                      >
-                        {tickers[asset]?.longName} ({asset})
-                      </CommandItem>
-                    )
-                  })}
-              </CommandGroup>
             </div>
-          ) : null}
+          )}
         </div>
+        {/* Opens under the search row, over the selected assets. */}
+        {open && suggestions.length > 0 ? (
+          <div className='absolute left-0 right-0 z-50 rounded-md border bg-popover text-popover-foreground shadow-md outline-none animate-in' style={{ top: 40 }}>
+            <CommandGroup className='h-full max-h-96 overflow-auto'>
+              {suggestions.map((asset) => (
+                <CommandItem
+                  key={asset}
+                  value={asset}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }}
+                  onSelect={() => {
+                    setInputValue('')
+                    setSelected((prev) => [...prev, asset])
+                  }}
+                  className={'cursor-pointer'}
+                >
+                  {tickers[asset]?.longName} ({asset})
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </div>
+        ) : null}
       </Command>
     </Flex>
   )

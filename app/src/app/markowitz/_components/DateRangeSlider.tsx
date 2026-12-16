@@ -8,20 +8,16 @@ import cn from '~/shadcn/cn'
 
 const YEARS = Array.from({ length: new Date().getFullYear() - 2000 + 1 }, (_, i) => (new Date().getFullYear() - i).toString())
 const SLIDER_MIN = 2000
-const SLIDER_MAX = new Date().getFullYear()
 const DEBOUNCE_TIME = 200
 
-function getSliderValue(value: number) {
-  return (100 * (value - SLIDER_MIN)) / (SLIDER_MAX - SLIDER_MIN)
-}
-function getYearValue(value: number) {
-  return Math.round(0.01 * value * (SLIDER_MAX - SLIDER_MIN)) + SLIDER_MIN
-}
+/** `maxYear` is the last year with price data: the slider stops there, and a later year in the URL is shown as `maxYear`. */
+export default function AdvancedControls({ pageParams, maxYear }: { pageParams: PageParams; maxYear: number }) {
+  const getSliderValue = (year: number) => (100 * (year - SLIDER_MIN)) / (maxYear - SLIDER_MIN)
+  const getYearValue = (value: number) => Math.round(0.01 * value * (maxYear - SLIDER_MIN)) + SLIDER_MIN
 
-export default function AdvancedControls({ pageParams }: { pageParams: PageParams }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [sliderRange, setSliderRange] = useState<number[]>([getSliderValue(pageParams.startYear), getSliderValue(pageParams.endYear)])
+  const [sliderRange, setSliderRange] = useState<number[]>([getSliderValue(Math.min(pageParams.startYear, maxYear - 1)), getSliderValue(Math.min(pageParams.endYear, maxYear))])
   const [isPending, startTransition] = useTransition()
   const [timer, setTimer] = useState<NodeJS.Timeout | null>(null)
 
