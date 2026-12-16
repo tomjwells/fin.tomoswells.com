@@ -164,6 +164,12 @@ export default function Methodology() {
   )
 }
 
+const METRIC_DEFINITIONS = [
+  r`\text{Sharpe}=\frac{R_p-r_f}{\sigma_p},`,
+  r`\text{Sortino}=\frac{R_p-r_f}{\sigma_D},`,
+  r`\sigma_D^2=\frac{252}{T}\sum_{t=1}^{T}\min\!\Bigl(0,\ r_{p,t}-\frac{r_f}{252}\Bigr)^{2},`,
+]
+
 /** The "Definitions" dropdown shown under the "Tangency Portfolio Metrics" heading. */
 export function MetricDefinitions() {
   return (
@@ -173,10 +179,15 @@ export function MetricDefinitions() {
       </Text>
       <DisclosurePanel>
         <Panel>
-          <Tex
-            block
-            tex={r`\text{Sharpe}=\frac{R_p-r_f}{\sigma_p}, \qquad \text{Sortino}=\frac{R_p-r_f}{\sigma_D}, \qquad \sigma_D^2=\frac{252}{T}\sum_{t=1}^{T}\min\!\Bigl(0,\ r_{p,t}-\frac{r_f}{252}\Bigr)^{2},`}
-          />
+          {/* Side by side where the line fits (it needs about 690px), otherwise one under the other. */}
+          <div className='hidden lg:block'>
+            <Tex block tex={METRIC_DEFINITIONS.join(r` \qquad `)} />
+          </div>
+          <div className='lg:hidden'>
+            {METRIC_DEFINITIONS.map((tex) => (
+              <Tex key={tex} block tex={tex} />
+            ))}
+          </div>
           <P>
             where <Tex tex={r`R_p`} /> and <Tex tex={r`\sigma_p`} /> are the tangency portfolio&apos;s expected return and volatility, <Tex tex={r`r_{p,t}`} /> is its return on day{' '}
             <Tex tex={r`t`} />, and <Tex tex={r`T`} /> is the number of days.
