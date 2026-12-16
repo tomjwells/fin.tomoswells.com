@@ -2,7 +2,7 @@
 // @ts-nocheck
 'use client'
 import React from 'react'
-import { tickers } from '~/data'
+import { useAssetInfo } from '~/utils/AssetInfoContext'
 import type { MPTData } from '../page'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, ScatterController } from 'chart.js'
 import { Line } from 'react-chartjs-2'
@@ -91,6 +91,7 @@ export default function ChartJSChart({
   // `width` and `height` are those of the whole canvas.
   type PlotArea = { left: number; right: number; top: number; bottom: number; width: number; height: number }
   const [plotArea, setPlotArea] = React.useState<PlotArea | null>(null)
+  const assetInfo = useAssetInfo()
   const plotAreaRef = React.useRef<PlotArea | null>(null)
 
   // The tooltip element is outside this component's DOM (see getOrCreateTooltip), so it is removed by hand when the chart goes away.
@@ -158,7 +159,7 @@ export default function ChartJSChart({
         } else {
           if (tooltip.dataPoints[0]?.raw.status) {
             // + ` (${tooltip.dataPoints[0]?.raw.status})`
-            th.appendChild(document.createTextNode(tickers[tooltip.dataPoints[0]?.raw.status] ? tickers[tooltip.dataPoints[0]?.raw.status].longName : tooltip.dataPoints[0]?.raw.status))
+            th.appendChild(document.createTextNode(assetInfo[tooltip.dataPoints[0]?.raw.status]?.longName ?? tooltip.dataPoints[0]?.raw.status))
           } else if (tooltip.dataPoints[0]?.raw.title) {
             th.appendChild(document.createTextNode(tooltip.dataPoints[0]?.raw.title))
           } else {
@@ -243,7 +244,7 @@ export default function ChartJSChart({
           const row = document.createElement('tr')
           // Create a colored square
           const colorSquare = document.createElement('span')
-          const color = assetColor(k)
+          const color = assetColor(assetInfo, k)
           colorSquare.style.background = color
           colorSquare.style.borderColor = color
           colorSquare.style.borderWidth = '2px'
@@ -387,7 +388,7 @@ export default function ChartJSChart({
         // "Held" means in the tangency portfolio: a weight that the weights table would not show as 0.00%.
         const held = !isZeroWeight(tangencyPortfolio.weights[i] ?? 0)
         const faded = fadeUnheld && !held
-        const color = faded ? FADED_COLOR : assetColor(d.ticker) // The color of the asset's sector
+        const color = faded ? FADED_COLOR : assetColor(assetInfo, d.ticker) // The color of the asset's sector
         // With many assets the ticker labels pile up, so only the held assets keep theirs.
         const hideLabel = tooManyLabels && !held
 

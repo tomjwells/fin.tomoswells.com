@@ -10,6 +10,7 @@ import { estimateTangency } from '../_lib/tangency'
 import ChartJSChart, { LEGEND_ROW_HEIGHT } from './ChartJSChart'
 import { useRiskFreeRate } from './RiskFreeRateContext'
 import { FADED_COLOR, SECTOR_COLORS, sectorOf } from '../_lib/colors'
+import { useAssetInfo } from '~/utils/AssetInfoContext'
 import { isZeroWeight } from '../_lib/weights'
 import TangencyPortfolioPieChart from './TangencyPortfolioPieChart'
 
@@ -53,6 +54,7 @@ export default function ResultsView({
   axisLabels: { x: React.ReactNode; y: React.ReactNode }
 }) {
   const { rate } = useRiskFreeRate()
+  const assetInfo = useAssetInfo()
   const { allowShortSelling } = pageParams
   const hasPortfolio = data.tickers.length >= 2
   const isExact = sameRate(pageParams.r, rate)
@@ -74,14 +76,14 @@ export default function ResultsView({
   // The legend lists the sectors of all the assets on the chart. Its size must not depend on the Fade button (the chart makes
   // room for it), so a sector whose assets are all faded stays in the list and is shown in gray.
   const legendSectors = useMemo(() => {
-    const present = new Set(data.tickers.map(sectorOf))
+    const present = new Set(data.tickers.map((ticker) => sectorOf(assetInfo, ticker)))
     return Object.keys(SECTOR_COLORS).filter((sector) => present.has(sector))
-  }, [data.tickers])
+  }, [data.tickers, assetInfo])
   const fadedSectors = useMemo(() => {
     if (!fadeUnheld) return new Set<string>()
-    const held = new Set(data.tickers.filter((_, index) => !isZeroWeight(tangency.weights[index] ?? 0)).map(sectorOf))
+    const held = new Set(data.tickers.filter((_, index) => !isZeroWeight(tangency.weights[index] ?? 0)).map((ticker) => sectorOf(assetInfo, ticker)))
     return new Set(legendSectors.filter((sector) => !held.has(sector)))
-  }, [data.tickers, tangency.weights, fadeUnheld, legendSectors])
+  }, [data.tickers, tangency.weights, fadeUnheld, legendSectors, assetInfo])
 
   return (
     <Flex direction='column' gap='6'>

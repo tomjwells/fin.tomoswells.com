@@ -1,7 +1,7 @@
-import { tickers } from '~/data'
+import type { AssetInfo } from '~/utils/assetInfo'
 
 /**
- * One color per GICS sector (the `sector` field of ~/data), so an asset has the same color everywhere on the page.
+ * One color per GICS sector (the `sector` field of the API's asset details), so an asset has the same color everywhere on the page.
  *
  * The sectors are grouped the way Morningstar groups them into "super sectors", and each group has one family of hues:
  * sensitive = blues, cyclical = ambers, defensive = greens. Three related families read as one palette; eleven unrelated
@@ -30,7 +30,7 @@ const UNKNOWN_SECTOR_COLOR = '#8b8d98' // slate 9
 /** For an asset that is faded out because it is not in the tangency portfolio. */
 export const FADED_COLOR = '#3a3f47'
 
-export const sectorOf = (ticker: string): string | undefined => tickers[ticker]?.sector
+export const sectorOf = (info: AssetInfo, ticker: string): string | undefined => info[ticker]?.sector
 
 /** The color of an asset on the charts: the color of its sector. */
-export const assetColor = (ticker: string): string => SECTOR_COLORS[sectorOf(ticker) ?? ''] ?? UNKNOWN_SECTOR_COLOR
+export const assetColor = (info: AssetInfo, ticker: string): string => SECTOR_COLORS[sectorOf(info, ticker) ?? ''] ?? UNKNOWN_SECTOR_COLOR

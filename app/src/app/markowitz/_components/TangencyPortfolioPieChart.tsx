@@ -7,7 +7,7 @@ import { Bar } from 'react-chartjs-2'
 import { Chart, BarElement, BarController, CategoryScale, LinearScale } from 'chart.js'
 import { assetColor } from '../_lib/colors'
 import { isZeroWeight, roundTo } from '../_lib/weights'
-import { tickers } from '~/data'
+import { useAssetInfo } from '~/utils/AssetInfoContext'
 import { MPTData } from './ResultsSection'
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale)
@@ -80,20 +80,21 @@ function TangencyPortfolioPieChart({
   showAllAssets: boolean
 }) {
   const [sortLevels, setSortLevels] = useState<SortLevel[]>(DEFAULT_SORT)
+  const assetInfo = useAssetInfo()
 
   // With no sort levels the rows keep the order the assets were selected in (Array.prototype.sort is stable).
   // Each value is rounded to the precision its column displays: 2 decimals of a percent for weights, 1 for return and risk, 2 for Sharpe.
   const rows = useMemo(() => {
     const unsorted: Row[] = mptData.asset_datapoints.map((datapoint, index) => ({
       ticker: datapoint.ticker,
-      asset: tickers[datapoint.ticker]?.longName || datapoint.ticker,
+      asset: assetInfo[datapoint.ticker]?.longName || datapoint.ticker,
       weight: roundTo(weights[index] ?? 0, 4),
       return: roundTo(datapoint.return_, 3),
       risk: roundTo(datapoint.risk, 3),
       sharpe: roundTo((datapoint.return_ - riskFreeRate) / datapoint.risk, 2),
     }))
     return unsorted.sort((a, b) => compareRows(a, b, sortLevels))
-  }, [mptData, weights, riskFreeRate, sortLevels])
+  }, [mptData, weights, riskFreeRate, sortLevels, assetInfo])
 
   // Prepare the data for the bar chart
   const bars = mptData.tickers
@@ -114,8 +115,8 @@ function TangencyPortfolioPieChart({
       {
         label: 'Weighting',
         data: bars.map((bar) => bar.weight),
-        borderColor: bars.map((bar) => assetColor(bar.ticker)),
-        backgroundColor: bars.map((bar) => assetColor(bar.ticker)),
+        borderColor: bars.map((bar) => assetColor(assetInfo, bar.ticker)),
+        backgroundColor: bars.map((bar) => assetColor(assetInfo, bar.ticker)),
         maxBarThickness: 48, // A handful of bars would otherwise each be as wide as a column of the page.
       },
     ],
@@ -181,7 +182,7 @@ function TangencyPortfolioPieChart({
           {rows.map((row) => (
             <Table.Row key={row.ticker}>
               <Table.Cell width='1px' pr='0' style={{ verticalAlign: 'middle' }}>
-                <span style={{ display: 'block', width: 8, height: 8, borderRadius: '50%', background: assetColor(row.ticker) }} />
+                <span style={{ display: 'block', width: 8, height: 8, borderRadius: '50%', background: assetColor(assetInfo, row.ticker) }} />
               </Table.Cell>
               <Table.RowHeaderCell>{row.asset}</Table.RowHeaderCell>
               <Table.Cell>{(100 * row.weight).toFixed(2)}%</Table.Cell>

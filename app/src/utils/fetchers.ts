@@ -1,6 +1,7 @@
 import z from 'zod'
 
 import { env } from '~/env'
+import { assetInfoSchema, type AssetInfo } from './assetInfo'
 
 const CACHE_DURATION = 5 * 60
 
@@ -34,6 +35,18 @@ export const fetchLastDataYear = async (): Promise<number> => {
   } catch (error) {
     console.warn('[fetchers] Could not read the data status; not limiting the date controls', error)
     return new Date().getFullYear()
+  }
+}
+
+/**
+ * Company name and sector per ticker. If the API does not answer, an empty answer: the pages then show bare tickers.
+ */
+export const fetchAssetInfo = async (): Promise<AssetInfo> => {
+  try {
+    return assetInfoSchema.parse(await getJSON<unknown>(`${env.APP_URL}/api/asset_info`))
+  } catch (error) {
+    console.error('[fetchers] Could not read the asset details; showing tickers without company names', error)
+    return {}
   }
 }
 

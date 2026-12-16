@@ -3,10 +3,12 @@ import { use } from 'react'
 import { Flex, Select } from '@radix-ui/themes'
 import { useRouter, useSearchParams } from 'next/navigation'
 import type { PageParams } from '../page'
-import { tickers } from '~/data'
+import { useAssetInfo } from '~/utils/AssetInfoContext'
+import { assetLabel } from '~/utils/assetInfo'
 
 export default function SelectTicker({ pageParams, assetsPromise }: { pageParams: PageParams; assetsPromise: Promise<string[]> }) {
   const assets = use(assetsPromise)
+  const assetInfo = useAssetInfo()
   const router = useRouter()
   const searchParams = useSearchParams()
 
@@ -26,7 +28,7 @@ export default function SelectTicker({ pageParams, assetsPromise }: { pageParams
           <Select.Group>
             {assets.map((asset) => (
               <Select.Item key={asset} value={asset}>
-                {tickers[asset]?.longName} ({asset})
+                {assetLabel(assetInfo, asset)}
               </Select.Item>
             ))}
           </Select.Group>

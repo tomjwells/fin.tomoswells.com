@@ -1,7 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { tickers } from '~/data'
+import { useAssetInfo } from '~/utils/AssetInfoContext'
+import { assetLabel, type AssetInfo } from '~/utils/assetInfo'
 import { InfoCircledIcon, MagnifyingGlassIcon, ShuffleIcon, Cross2Icon as X } from '@radix-ui/react-icons'
 import { Command, CommandGroup, CommandItem } from '~/shadcn/Command'
 import { Command as CommandPrimitive } from 'cmdk'
@@ -37,13 +38,13 @@ function matchScore(ticker: string, name: string, query: string): number {
  * Orders assets for a search: exact ticker first, then tickers starting with the query, company names starting with it,
  * names with a word starting with it, and finally the query anywhere in the name or ticker. Assets that do not match are dropped.
  */
-export function rankAssets(candidates: string[], query: string): string[] {
+export function rankAssets(candidates: string[], query: string, info: AssetInfo): string[] {
   const q = query.trim().toLowerCase()
   if (q === '') return candidates
 
   const scored: { asset: string; score: number }[] = []
   for (const asset of candidates) {
-    const score = matchScore(asset.toLowerCase(), (tickers[asset]?.longName ?? '').toLowerCase(), q)
+    const score = matchScore(asset.toLowerCase(), (info[asset]?.longName ?? '').toLowerCase(), q)
     if (score > 0) scored.push({ asset, score })
   }
   return scored.sort((x, y) => y.score - x.score || x.asset.localeCompare(y.asset)).map((entry) => entry.asset)
@@ -51,6 +52,7 @@ export function rankAssets(candidates: string[], query: string): string[] {
 
 export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams }: { assetsPromise: Promise<string[]>; pageParams: PageParams }) {
   const assets = React.use(assetsPromise)
+  const assetInfo = useAssetInfo()
   const selectedAssets = pageParams.assets
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -112,8 +114,8 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
   }
 
   const suggestions = React.useMemo(
-    () => rankAssets(assets.filter((asset) => !selected.includes(asset)), inputValue),
-    [assets, selected, inputValue]
+    () => rankAssets(assets.filter((asset) => !selected.includes(asset)), inputValue, assetInfo),
+    [assets, selected, inputValue, assetInfo]
   )
 
   return (
@@ -195,7 +197,7 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
                   </button>
                 </Badge>
               )
-              const name = tickers[asset]?.longName
+              const name = assetInfo[asset]?.longName
               // Hovering a ticker shows the company name; after the first one, moving to another shows its name at once.
               return name ? (
                 <Tooltip key={asset} content={name} delayDuration={CHIP_TOOLTIP_DELAY_MS} disableHoverableContent>
@@ -226,7 +228,7 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
                   }}
                   className={'cursor-pointer'}
                 >
-                  {tickers[asset]?.longName} ({asset})
+                  {assetLabel(assetInfo, asset)}
                 </CommandItem>
               ))}
             </CommandGroup>
