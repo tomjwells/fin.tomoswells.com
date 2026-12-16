@@ -3,11 +3,13 @@ Refresh the price data used by the API.
 
 Downloads daily adjusted closes for the current S&P 500 constituents, plus every
 asset already in the dataset, and the 13-week T-bill yield (^IRX) as the risk-free rate.
+Company names and sectors come from the same S&P 500 list.
 
     python -m api.refresh_data
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -20,6 +22,7 @@ import yfinance as yf
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 PRICES_FILE = DATA_DIR / "price_history.parquet"
 META_FILE = DATA_DIR / "meta.json"
+ASSETS_FILE = DATA_DIR / "assets.json"
 
 SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 BATCH_SIZE = 100
@@ -27,44 +30,55 @@ MAX_STALENESS = timedelta(days=7)
 MIN_FETCHED_SHARE = 0.8
 
 
+# Columns of the constituents table, in order.
+ASSET_FIELDS = ("longName", "sector", "subSector", "headQuarters", "dateAdded", "CIK", "founded")
+
+
 class _ConstituentsTable(HTMLParser):
-    """Collects the first cell of each row of the table with id="constituents"."""
+    """Collects the cell texts of each row of the table with id="constituents"."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.symbols: list[str] = []
+        self.rows: list[list[str]] = []
         self._in_table = False
-        self._cell = -1
-        self._text = ""
+        self._in_cell = False
 
     def handle_starttag(self, tag, attrs):
         if tag == "table" and dict(attrs).get("id") == "constituents":
             self._in_table = True
         elif self._in_table and tag == "tr":
-            self._cell = -1
+            self.rows.append([])
         elif self._in_table and tag == "td":
-            self._cell += 1
-            self._text = ""
+            self._in_cell = True
+            self.rows[-1].append("")
 
     def handle_data(self, data):
-        if self._in_table and self._cell == 0:
-            self._text += data
+        if self._in_table and self._in_cell:
+            self.rows[-1][-1] += data
 
     def handle_endtag(self, tag):
         if tag == "table":
             self._in_table = False
-        elif self._in_table and tag == "td" and self._cell == 0 and self._text.strip():
-            self.symbols.append(self._text.strip())
+        elif tag == "td":
+            self._in_cell = False
 
 
-def sp500_symbols() -> list[str]:
+def sp500_constituents() -> dict[str, dict[str, str]]:
+    """Current S&P 500 constituents: column name -> company details."""
     request = urllib.request.Request(SP500_URL, headers={"User-Agent": "fin.tomoswells.com data refresh"})
     with urllib.request.urlopen(request, timeout=30) as response:
         parser = _ConstituentsTable()
         parser.feed(response.read().decode("utf-8"))
-    if len(parser.symbols) < 400:
-        raise RuntimeError(f"Expected about 500 S&P 500 symbols, found {len(parser.symbols)}")
-    return parser.symbols
+    constituents = {}
+    for row in parser.rows:
+        cells = [re.sub(r"\[[^\]]*\]", "", cell).strip() for cell in row]
+        if len(cells) > len(ASSET_FIELDS) and cells[0]:
+            details = dict(zip(ASSET_FIELDS, cells[1:]))
+            details["CIK"] = details["CIK"].lstrip("0")
+            constituents[column_name(cells[0])] = details
+    if len(constituents) < 400:
+        raise RuntimeError(f"Expected about 500 S&P 500 constituents, found {len(constituents)}")
+    return constituents
 
 
 def column_name(symbol: str) -> str:
@@ -130,12 +144,12 @@ def refresh() -> None:
     existing = pd.read_parquet(PRICES_FILE).set_index("date") if PRICES_FILE.exists() else None
     known = list(existing.columns) if existing is not None else []
     try:
-        constituents = [column_name(s) for s in sp500_symbols()]
+        constituents = sp500_constituents()
     except Exception as e:
         if not known:
             raise
         print(f"[REFRESH] Could not read the S&P 500 list ({e}); refreshing known assets only")
-        constituents = []
+        constituents = {}
     columns = sorted(set(known) | set(constituents))
     print(f"[REFRESH] {len(columns)} assets ({len(set(constituents) - set(known))} new)")
 
@@ -174,6 +188,10 @@ def refresh() -> None:
         "risk_free_rate": r_f,
         "risk_free_rate_date": r_f_date,
     }
+    # Details of assets that have left the index are kept.
+    assets = json.loads(ASSETS_FILE.read_text()) if ASSETS_FILE.exists() else {}
+    assets.update(constituents)
+    write_atomically(ASSETS_FILE, lambda tmp: tmp.write_text(json.dumps(assets, indent=2, sort_keys=True) + "\n"))
     write_atomically(META_FILE, lambda tmp: tmp.write_text(json.dumps(meta, indent=2) + "\n"))
     write_atomically(PRICES_FILE, lambda tmp: prices.reset_index().to_parquet(tmp, index=False))
     print(f"[REFRESH] Done: {json.dumps(meta)}")

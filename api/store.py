@@ -10,6 +10,7 @@ import pandas as pd
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 PRICES_FILE = DATA_DIR / "price_history.parquet"
 META_FILE = DATA_DIR / "meta.json"
+ASSETS_FILE = DATA_DIR / "assets.json"
 RELOAD_CHECK_SECS = 5 * 60
 
 
@@ -32,6 +33,10 @@ class Store:
 
     def status(self) -> Optional[dict]:
         return json.loads(META_FILE.read_text()) if META_FILE.exists() else None
+
+    def asset_info(self) -> dict:
+        """Company name, sector and other details per asset, where known."""
+        return json.loads(ASSETS_FILE.read_text()) if ASSETS_FILE.exists() else {}
 
     async def load_once(self) -> None:
         prices, returns, r_f, mtime = await asyncio.to_thread(self._read)

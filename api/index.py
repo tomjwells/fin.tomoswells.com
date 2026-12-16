@@ -49,6 +49,11 @@ async def data_status():
         raise HTTPException(503, "Data not loaded")
     return status
 
+@app.get("/api/asset_info")
+async def asset_info():
+    """Company name, sector and other details per asset, where known."""
+    return store.asset_info()
+
 # Useful middleware for debugging 
 @app.middleware("http")
 async def preview_errors(request, call_next):
