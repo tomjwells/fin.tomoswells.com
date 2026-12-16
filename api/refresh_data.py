@@ -124,7 +124,16 @@ def download_closes(columns: list[str]) -> pd.DataFrame:
 
     prices = pd.concat(frames, axis=1)
     prices.index = pd.to_datetime(prices.index).tz_localize(None)
-    return prices.sort_index()
+    return drop_incomplete_days(prices.sort_index())
+
+
+def drop_incomplete_days(prices: pd.DataFrame) -> pd.DataFrame:
+    """Drops days without any price, and newest days that most assets have no price for yet."""
+    prices = prices.dropna(how="all")
+    counts = prices.notna().sum(axis=1)
+    while len(prices) > 1 and counts.iloc[-1] < 0.5 * counts.iloc[-2]:
+        prices, counts = prices.iloc[:-1], counts.iloc[:-1]
+    return prices
 
 
 def risk_free_rate() -> tuple[float, str]:
@@ -141,7 +150,7 @@ def write_atomically(path: Path, write) -> None:
 def refresh() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    existing = pd.read_parquet(PRICES_FILE).set_index("date") if PRICES_FILE.exists() else None
+    existing = drop_incomplete_days(pd.read_parquet(PRICES_FILE).set_index("date")) if PRICES_FILE.exists() else None
     known = list(existing.columns) if existing is not None else []
     try:
         constituents = sp500_constituents()
@@ -164,7 +173,7 @@ def refresh() -> None:
     if existing is not None:
         # Assets that can no longer be downloaded keep the history we already have.
         kept = existing[[c for c in existing.columns if c not in fresh.columns]]
-        prices = pd.concat([fresh, kept], axis=1).sort_index()
+        prices = pd.concat([fresh, kept], axis=1).sort_index().dropna(how="all")
         if len(prices) < len(existing):
             raise RuntimeError(f"Refusing to shrink the dataset from {len(existing)} to {len(prices)} rows")
         print(f"[REFRESH] {kept.shape[1]} assets kept from the previous dataset")

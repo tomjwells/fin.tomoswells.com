@@ -93,6 +93,8 @@ async def markowitz_main(
   mat = rets[["date"]+avail]
   mat = pd.DataFrame(mat).set_index("date")
   mat = mat.apply(pd.to_numeric, errors='coerce').dropna(axis=1) 
+  if mat.shape[1] < 2:
+      raise HTTPException(400, "Fewer than two of the requested assets have a full price history for this period")
 
   t0 = time.perf_counter()
   result = markowitz.main(list(mat.columns), mat.to_numpy(), allowShortSelling, R_f=r)

@@ -26,7 +26,9 @@ class Store:
         mtime = PRICES_FILE.stat().st_mtime
         prices = pd.read_parquet(PRICES_FILE)
         prices["date"] = pd.to_datetime(prices["date"], errors="coerce")
-        prices = prices.dropna(subset=["date"]).sort_values("date").drop_duplicates(subset=["date"], keep="last").reset_index(drop=True)
+        prices = prices.dropna(subset=["date"]).sort_values("date").drop_duplicates(subset=["date"], keep="last")
+        # Days without a price for any asset would otherwise count as a gap in every asset's history.
+        prices = prices.dropna(how="all", subset=[c for c in prices.columns if c != "date"]).reset_index(drop=True)
         returns = prices.set_index("date").pct_change(fill_method=None).iloc[1:].reset_index()
         r_f = float(json.loads(META_FILE.read_text())["risk_free_rate"])
         return prices, returns, r_f, mtime
