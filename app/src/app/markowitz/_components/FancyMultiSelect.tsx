@@ -12,6 +12,8 @@ import { Spinner, Badge, Flex, Button, TextField, Popover, IconButton, Text, Too
 import { Trash2 } from 'lucide-react'
 
 const DEBOUNCE_TIME = 150
+/** Corner radius of a size 1 Radix button, for the two halves of the Randomize control. */
+const RANDOMIZE_RADIUS = 'max(var(--radius-1), var(--radius-full))'
 /** How long the pointer rests on a selected ticker before its company name appears. */
 const CHIP_TOOLTIP_DELAY_MS = 120
 
@@ -122,30 +124,35 @@ export default function FancyMultiSelect({ assetsPromise, pageParams: pageParams
     <Flex direction='column' gap='2'>
       {/* The three small controls, on their own row, right-aligned. */}
       <div className='flex flex-wrap items-center justify-end gap-2'>
-        <TextField.Root type="number" placeholder="Number of assets" 
-          min="2" 
-          max="500"
-          value={randomizeCount}
-          onChange={handleRandomizeCountChange}
-          style={{ 
-            width: 70,
-            // textAlign: 'right',
-          }}
-          size='1'
-          onKeyDown={(e) => {if (e.key === 'Enter') setSelected(getRandomElements(assets, randomizeCount))}}
-        >
-          <TextField.Slot>
-            <Tooltip content="Controls the number of assets output by the Randomize button. Min: 2, Max: 500.">
-              <IconButton variant='ghost' color='gray'>
-                <InfoCircledIcon  height="16" width="16" />
-              </IconButton>
+        {/* One control: the number of assets to draw is a faded field on the left end of the Randomize button. */}
+        <div className='inline-flex items-stretch'>
+          <div
+            className='flex items-center gap-1 pl-1.5 pr-1 focus-within:shadow-[inset_0_0_0_1px_var(--accent-a8)]'
+            style={{ background: 'var(--accent-a4)', color: 'var(--accent-a11)', borderRadius: `${RANDOMIZE_RADIUS} 0 0 ${RANDOMIZE_RADIUS}` }}
+          >
+            <Tooltip content='Controls the number of assets output by the Randomize button. Min: 2, Max: 500.'>
+              <InfoCircledIcon height='14' width='14' className='flex-none' />
             </Tooltip>
-          </TextField.Slot>
-        </TextField.Root>
-        <Button size='1' style={{ width: 120 }} onClick={() => setSelected(getRandomElements(assets, randomizeCount))}>
-          <ShuffleIcon />
-           Randomize
-        </Button>
+            {/* The browser's spin buttons are hidden: they do not fit in a field this small, and the arrow keys still work. */}
+            <input
+              type='number'
+              aria-label='Number of assets'
+              min='2'
+              max='500'
+              value={randomizeCount}
+              onChange={handleRandomizeCountChange}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setSelected(getRandomElements(assets, randomizeCount))
+              }}
+              className='bg-transparent border-none outline-none tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+              style={{ width: '3.2ch', height: 'var(--space-5)', padding: 0, background: 'transparent', color: 'inherit', fontSize: 'var(--font-size-1)', lineHeight: 'var(--space-5)' }}
+            />
+          </div>
+          <Button size='1' style={{ width: 120, borderRadius: `0 ${RANDOMIZE_RADIUS} ${RANDOMIZE_RADIUS} 0` }} onClick={() => setSelected(getRandomElements(assets, randomizeCount))}>
+            <ShuffleIcon />
+            Randomize
+          </Button>
+        </div>
         <Button size='1' style={{ width: 120 }} className="!text-red-400 dark:hover:!bg-red-500/20 !bg-neutral-200/10  !border-neutral-700" onClick={() => setSelected([])} variant='surface' color='gray'>
           <Trash2 size={12} /> Clear
         </Button>
