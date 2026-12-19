@@ -131,7 +131,7 @@ function TangencyPortfolioPieChart({
       },
       title: {
         display: true,
-        text: 'Weighting of each asset in the tangency portfolio',
+        text: `Weighting of each asset in the tangency portfolio${showAllAssets ? '' : ' (non-zero weights only)'}`,
       },
     },
     scales: {
