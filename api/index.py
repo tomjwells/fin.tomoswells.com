@@ -198,6 +198,14 @@ async def assets():
         return []
     return sorted([c for c in store.prices.columns if c != "date"])
 
+@app.get("/api/latest_prices")
+async def latest_prices():
+    """The most recent price of every asset, so the frontend can set a strike without a request per asset."""
+    if store.prices is None:
+        raise HTTPException(404, "Price data not loaded")
+    latest = store.prices.drop(columns=["date"]).ffill().iloc[-1].dropna()
+    return {ticker: float(price) for ticker, price in latest.items()}
+
 @app.get("/api/underlying_price/{ticker}")
 async def underlying_price(ticker: str = Path(..., regex=r"^[A-Z][A-Z0-9_]*$")):
     if store.prices is None or ticker not in store.prices.columns:
