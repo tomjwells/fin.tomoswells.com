@@ -53,6 +53,21 @@ export const fetchAssetInfo = async (): Promise<AssetInfo> => {
 export const fetchAssets = () =>
   getJSON<string[]>(`${env.APP_URL}/api/assets`)
 
+const latestPricesSchema = z.record(z.string(), z.number())
+
+/**
+ * The most recent price of every asset. If the API does not answer, an empty answer: the options page then
+ * asks for the price of one asset at a time (see derivatives/actions.ts).
+ */
+export const fetchLatestPrices = async (): Promise<Record<string, number>> => {
+  try {
+    return latestPricesSchema.parse(await getJSON<unknown>(`${env.APP_URL}/api/latest_prices`))
+  } catch (error) {
+    console.warn('[fetchers] Could not read the latest prices; they will be fetched per asset', error)
+    return {}
+  }
+}
+
 export const fetchUnderlyingPrice = (ticker: string) => {
   if (!/^[A-Za-z0-9_]+$/.test(ticker)) throw new Error('Invalid ticker')
   return getJSON<{ price: number }>(`${env.APP_URL}/api/underlying_price/${ticker}`).then((d) => d.price)

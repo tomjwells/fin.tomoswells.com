@@ -5,6 +5,7 @@ import { Box, Flex, Text, TextField } from '@radix-ui/themes'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTransition, useState, use } from 'react'
 import type { PageParams } from '../page'
+import { useOptionParams } from './OptionParamsContext'
 
 const DEBOUNCE_TIME = 250
 
@@ -14,14 +15,18 @@ export default function SetStrike({ pageParams, currentPricePromise }: { pagePar
   const searchParams = useSearchParams()
   const [isPending, startTransition] = useTransition()
   const [timer, setTimer] = useState<NodeJS.Timeout | null>(null)
+  // The asset and strike to show: those of a newly chosen asset while it loads, otherwise the page's.
+  const { shown } = useOptionParams()
 
   return (
     <Flex direction='column' gap='2'>
       <label htmlFor='strike-price'>Strike Price</label>
       <Box maxWidth='200px'>
+        {/* The field keeps its own text while it is edited, so it is recreated when the asset changes, to show that asset's strike. */}
         <TextField.Root
+          key={shown.ticker}
           size='2'
-          defaultValue={pageParams.K}
+          defaultValue={shown.K}
           type='number'
           onChange={(e) => {
             if (timer) {
@@ -48,7 +53,7 @@ export default function SetStrike({ pageParams, currentPricePromise }: { pagePar
         </TextField.Root>
       </Box>
       <Text color='gray' size='2'>
-        (Current price: ${currentPrice.toFixed(2)})
+        (Current price: ${(shown.price ?? currentPrice).toFixed(2)})
       </Text>
     </Flex>
   )

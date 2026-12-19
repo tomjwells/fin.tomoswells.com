@@ -8,6 +8,7 @@ import SelectTicker from './_components/SelectTicker'
 import React, { Suspense } from 'react'
 import z from 'zod'
 import { InfoCircledIcon } from '@radix-ui/react-icons'
+import { OptionParamsProvider, OptionPriceSlot } from './_components/OptionParamsContext'
 import { fetchAssets, fetchRiskFreeRate, fetchUnderlyingPrice, } from '~/utils/fetchers'
 
 export const dynamic = 'force-dynamic'
@@ -79,6 +80,7 @@ export default async function MPTPage({ searchParams }: { searchParams: Promise<
   return (
     <Card className='w-full before:![background-color:transparent] !p-6'>
       <Heading size='6'>Options Pricing</Heading>
+      <OptionParamsProvider pageParams={pageParams}>
       <Flex direction='column' gap='2' my='4'>
         <Heading as='h2' size='4'>
           Select an option type.
@@ -152,23 +154,29 @@ export default async function MPTPage({ searchParams }: { searchParams: Promise<
               <div className='w-1/2'>
                 <Heading size='4' color='gray'>Call Option</Heading>
                 <Heading size='6'>
-                  <Suspense fallback={<Skeleton>Loading</Skeleton>}>
-                    <OptionPrice {...pageParams} method={method} instrument='call' />
-                  </Suspense>
+                  {/* Keyed by the asset, so that choosing another asset shows the placeholder until its price is computed. */}
+                  <OptionPriceSlot>
+                    <Suspense key={pageParams.ticker} fallback={<Skeleton>Loading</Skeleton>}>
+                      <OptionPrice {...pageParams} method={method} instrument='call' />
+                    </Suspense>
+                  </OptionPriceSlot>
                 </Heading>
               </div>
               <div className='w-1/2'>
                 <Heading size='4' color='gray'>Put Option</Heading>
                 <Heading size='6'>
-                  <Suspense fallback={<Skeleton>Loading</Skeleton>}>
-                    <OptionPrice {...pageParams} method={method} instrument='put' />
-                  </Suspense>
+                  <OptionPriceSlot>
+                    <Suspense key={pageParams.ticker} fallback={<Skeleton>Loading</Skeleton>}>
+                      <OptionPrice {...pageParams} method={method} instrument='put' />
+                    </Suspense>
+                  </OptionPriceSlot>
                 </Heading>
               </div>
             </div>
           </div>
         ))}
       </Flex>
+      </OptionParamsProvider>
     </Card>
   )
 }
